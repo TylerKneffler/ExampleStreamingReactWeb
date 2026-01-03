@@ -1,0 +1,10 @@
+## Ignored Files for Docker builds
+node_modules
+dist
+.git
+.gitignore
+.DS_Store
+*.log
+.vscode
+.env
+.idea

@@ -1,0 +1,32 @@
+## Stage 1: Build the Go application
+# Use the official Golang image as the build environment
+FROM golang:1.21-alpine AS builder
+# Set the working directory inside the container
+WORKDIR /app
+# Copy the Go module files and download dependencies
+COPY go.mod go.sum ./
+# Download Go module dependencies
+RUN go mod download
+# Copy the rest of the application source code
+COPY . .
+# Build the Go application
+RUN go build -o main .
+
+## Stage 2: Runtime Stage
+#Create the final lightweight image (Alpine Linux that reduces the actual size of the docker image 300mb ~ 10mb)
+FROM alpine:latest
+#Run the following command to install ca-certificates package which is required for HTTPS communication
+RUN apk --no-cache add ca-certificates
+# Set the working directory inside the container
+WORKDIR /root/
+# Copy the built Go application from the builder stage
+COPY --from=builder /app/main .
+# Copy the admin directory (HTML, CSS files)
+COPY --from=builder /app/admin ./admin
+# Create uploads directory
+RUN mkdir -p uploads
+# Expose the application port (change 8080 to your application's port if different)
+# only exposes the port to other containers, not to the host machine
+EXPOSE 8080
+# Command to run the executable
+CMD ["./main"]

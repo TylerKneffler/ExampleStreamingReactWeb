@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Video Admin Dashboard</title>
+    <link rel="stylesheet" href="/static/styles/dashboard.css">
+</head>
+<body>
+    <div class="container">
+        <header class="header">
+            <h1>Video Admin Dashboard</h1>
+            <p>Manage and upload video content</p>
+        </header>
+
+        <main class="main-content">
+            <section class="upload-section">
+                <h2>Upload Video</h2>
+                <div class="upload-area">
+                    <form id="uploadForm" enctype="multipart/form-data">
+                        <div class="file-input-container">
+                            <label for="videoFile" class="file-input-label">
+                                <span class="file-input-text">Choose video file or drag & drop</span>
+                                <input type="file" id="videoFile" name="video" accept="video/*" class="file-input">
+                            </label>
+                        </div>
+                        <div class="upload-progress" id="uploadProgress" style="display: none;">
+                            <div class="progress-bar">
+                                <div class="progress-fill" id="progressFill"></div>
+                            </div>
+                            <span class="progress-text" id="progressText">0%</span>
+                        </div>
+                        <button type="submit" class="upload-btn" id="uploadBtn" disabled>Upload Video</button>
+                    </form>
+                    <div id="uploadMessage" class="message"></div>
+                </div>
+            </section>
+
+            <section class="videos-section">
+                <h2>Uploaded Videos</h2>
+                <div class="videos-grid" id="videosGrid">
+                    <div class="loading" id="loading">Loading videos...</div>
+                </div>
+                <button class="refresh-btn" id="refreshBtn">Refresh Videos</button>
+            </section>
+        </main>
+    </div>
+
+    <script>
+        // DOM elements
+        const uploadForm = document.getElementById('uploadForm');
+        const videoFile = document.getElementById('videoFile');
+        const uploadBtn = document.getElementById('uploadBtn');
+        const uploadProgress = document.getElementById('uploadProgress');
+        const progressFill = document.getElementById('progressFill');
+        const progressText = document.getElementById('progressText');
+        const uploadMessage = document.getElementById('uploadMessage');
+        const videosGrid = document.getElementById('videosGrid');
+        const refreshBtn = document.getElementById('refreshBtn');
+        const loading = document.getElementById('loading');
+        const fileInputLabel = document.querySelector('.file-input-label');
+        const fileInputText = document.querySelector('.file-input-text');
+
+        // File input handling
+        videoFile.addEventListener('change', function() {
+            const file = this.files[0];
+            if (file) {
+                fileInputText.textContent = file.name;
+                uploadBtn.disabled = false;
+                uploadBtn.textContent = 'Upload Video';
+            } else {
+                fileInputText.textContent = 'Choose video file or drag & drop';
+                uploadBtn.disabled = true;
+            }
+        });
+
+        // Drag and drop functionality
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+            fileInputLabel.addEventListener(eventName, preventDefaults, false);
+        });
+
+        ['dragenter', 'dragover'].forEach(eventName => {
+            fileInputLabel.addEventListener(eventName, highlight, false);
+        });
+
+        ['dragleave', 'drop'].forEach(eventName => {
+            fileInputLabel.addEventListener(eventName, unhighlight, false);
+        });
+
+        fileInputLabel.addEventListener('drop', handleDrop, false);
+
+        function preventDefaults(e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+
+        function highlight(e) {
+            fileInputLabel.classList.add('highlight');
+        }
+
+        function unhighlight(e) {
+            fileInputLabel.classList.remove('highlight');
+        }
+
+        function handleDrop(e) {
+            const dt = e.dataTransfer;
+            const files = dt.files;
+            if (files.length > 0) {
+                videoFile.files = files;
+                const event = new Event('change', { bubbles: true });
+                videoFile.dispatchEvent(event);
+            }
+        }
+
+        // Upload form handling
+        uploadForm.addEventListener('submit', function(e) {
+            e.preventDefault();
+            
+            const file = videoFile.files[0];
+            if (!file) {
+                showMessage('Please select a video file', 'error');
+                return;
+            }
+
+            // Validate file type
+            const allowedTypes = ['video/mp4', 'video/avi', 'video/mov', 'video/wmv', 'video/webm', 'video/mkv'];
+            if (!allowedTypes.includes(file.type) && !isVideoFile(file.name)) {
+                showMessage('Please select a valid video file', 'error');
+                return;
+            }
+
+            uploadVideo(file);
+        });
+
+        function isVideoFile(filename) {
+            const videoExts = ['.mp4', '.avi', '.mov', '.wmv', '.flv', '.webm', '.mkv'];
+            const ext = filename.toLowerCase().substring(filename.lastIndexOf('.'));
+            return videoExts.includes(ext);
+        }
+
+        function uploadVideo(file) {
+            const formData = new FormData();
+            formData.append('video', file);
+
+            uploadBtn.disabled = true;
+            uploadBtn.textContent = 'Uploading...';
+            uploadProgress.style.display = 'block';
+
+            const xhr = new XMLHttpRequest();
+
+            xhr.upload.onprogress = function(e) {
+                if (e.lengthComputable) {
+                    const percentComplete = (e.loaded / e.total) * 100;
+                    updateProgress(percentComplete);
+                }
+            };
+
+            xhr.onload = function() {
+                if (xhr.status === 200) {
+                    const response = JSON.parse(xhr.responseText);
+                    if (response.success) {
+                        showMessage('Video uploaded successfully!', 'success');
+                        resetForm();
+                        loadVideos();
+                    } else {
+                        showMessage(response.message || 'Upload failed', 'error');
+                    }
+                } else {
+                    showMessage('Upload failed. Please try again.', 'error');
+                }
+                
+                uploadBtn.disabled = false;
+                uploadBtn.textContent = 'Upload Video';
+                uploadProgress.style.display = 'none';
+                resetProgress();
+            };
+
+            xhr.onerror = function() {
+                showMessage('Upload failed. Please check your connection.', 'error');
+                uploadBtn.disabled = false;
+                uploadBtn.textContent = 'Upload Video';
+                uploadProgress.style.display = 'none';
+                resetProgress();
+            };
+
+            xhr.open('POST', '/api/upload');
+            xhr.send(formData);
+        }
+
+        function updateProgress(percent) {
+            progressFill.style.width = percent + '%';
+            progressText.textContent = Math.round(percent) + '%';
+        }
+
+        function resetProgress() {
+            progressFill.style.width = '0%';
+            progressText.textContent = '0%';
+        }
+
+        function resetForm() {
+            uploadForm.reset();
+            fileInputText.textContent = 'Choose video file or drag & drop';
+            uploadBtn.disabled = true;
+        }
+
+        function showMessage(text, type) {
+            uploadMessage.textContent = text;
+            uploadMessage.className = 'message ' + type;
+            uploadMessage.style.display = 'block';
+            
+            setTimeout(() => {
+                uploadMessage.style.display = 'none';
+            }, 5000);
+        }
+
+        // Load and display videos
+        function loadVideos() {
+            loading.style.display = 'block';
+            
+            fetch('/api/videos')
+                .then(response => response.json())
+                .then(data => {
+                    loading.style.display = 'none';
+                    if (data.success) {
+                        displayVideos(data.videos);
+                    } else {
+                        videosGrid.innerHTML = '<p class="no-videos">Failed to load videos</p>';
+                    }
+                })
+                .catch(error => {
+                    loading.style.display = 'none';
+                    console.error('Error:', error);
+                    videosGrid.innerHTML = '<p class="no-videos">Failed to load videos</p>';
+                });
+        }
+
+        function displayVideos(videos) {
+            if (videos.length === 0) {
+                videosGrid.innerHTML = '<p class="no-videos">No videos uploaded yet</p>';
+                return;
+            }
+
+            videosGrid.innerHTML = videos.map(video => `
+                <div class="video-card">
+                    <div class="video-info">
+                        <h3 class="video-title">${video.name}</h3>
+                        <p class="video-details">
+                            Size: ${formatFileSize(video.size)}<br>
+                            Uploaded: ${formatDate(video.uploadTime)}
+                        </p>
+                    </div>
+                    <div class="video-actions">
+                        <button class="action-btn view-btn" onclick="viewVideo('${video.path}')">View</button>
+                        <button class="action-btn download-btn" onclick="downloadVideo('${video.path}', '${video.name}')">Download</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function formatFileSize(bytes) {
+            if (bytes === 0) return '0 Bytes';
+            const k = 1024;
+            const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+        }
+
+        function formatDate(dateString) {
+            const date = new Date(dateString);
+            return date.toLocaleDateString() + ' ' + date.toLocaleTimeString();
+        }
+
+        function viewVideo(path) {
+            // Simple view - could be enhanced with a modal
+            const fullUrl = window.location.origin + '/' + path;
+            window.open(fullUrl, '_blank');
+        }
+
+        function downloadVideo(path, name) {
+            const fullUrl = window.location.origin + '/' + path;
+            const a = document.createElement('a');
+            a.href = fullUrl;
+            a.download = name;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        }
+
+        // Event listeners
+        refreshBtn.addEventListener('click', loadVideos);
+
+        // Load videos on page load
+        document.addEventListener('DOMContentLoaded', loadVideos);
+    </script>
+</body>
+</html>
